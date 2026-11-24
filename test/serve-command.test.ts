@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -766,6 +766,19 @@ test("serve keeps an interrupted audit's work for a later run to resume", { time
   assert.equal(modelCalls, 2);
 });
 
+test("serve loads and validates TOML options before credentials or external setup", { timeout: 20_000 }, async (t) => {
+  const f = await fixture(t, () => assert.fail("Invalid serve config must not call the model"), {
+    entrypoint: resolve("src/cli/audit.ts"), github: () => assert.fail("Invalid serve config must not call GitHub"),
+  });
+  const xdg = join(f.directory, "xdg");
+  await mkdir(join(xdg, "pronto"), { recursive: true });
+  await writeFile(join(xdg, "pronto", "config.toml"), "[serve]\nport = 65536\n");
+  const result = await f.start(["serve"], { env: { ...env, XDG_CONFIG_HOME: xdg } }).done;
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Configured port must be an integer from 0 to 65535/);
+  await assert.rejects(readdir(f.stateDir), { code: "ENOENT" });
+});
+
 test("serve refuses to start without a webhook secret", { timeout: 20_000 }, async (t) => {
   const gh = github();
   const f = await fixture(t, (_body, response) => assess(response), { entrypoint: resolve("src/cli/audit.ts"), github: gh.handler });
@@ -798,11 +811,11 @@ test("serve prints its usage without a secret or token", { timeout: 20_000 }, as
   assert.match(output, /^Usage: pronto serve /m);
   assert.match(output, /PRONTO_WEBHOOK_SECRET must be set/);
   assert.match(output, /--concurrency <n>.*default: 4/);
-  assert.match(output, /--verbose includes observed GitHub events and review metadata.*ignored deliveries/);
-  assert.match(output, /--audit-on-ready triggers one audit/);
+  assert.match(output, /--verbose\[=true\|false\] includes observed GitHub events and review metadata.*ignored deliveries/);
+  assert.match(output, /--audit-on-ready\[=true\|false\] triggers one audit/);
   assert.match(output, /--require-review-from <login> waits for at least one submitted review/);
   assert.match(output, /--force and --pr are not supported/);
-  assert.match(output, /--mcp exposes audit tools.*same HTTP listener/);
+  assert.match(output, /--mcp\[=true\|false\] exposes audit tools.*same HTTP listener/);
   assert.match(output, /PRONTO_MCP_TOKEN and --mcp-public-url/);
   const obsolete = await f.start(["mcp"], { env: { PRONTO_WEBHOOK_SECRET: "" } }).done;
   assert.equal(obsolete.code, 1);

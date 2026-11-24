@@ -7,28 +7,31 @@ import { createWebhookServer } from "../server/serve.ts";
 import type { AuditMcpEndpoint } from "../discussion/mcp.ts";
 import { createMcpAuditRunner } from "../discussion/run-audit.ts";
 import { DEFAULT_CONCURRENCY, DEFAULT_HOST, DEFAULT_PORT, parseServeOptions } from "./serve-options.ts";
+import { loadProntoConfig } from "./config.ts";
 
 const describe = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 function printServeHelp(): void {
   console.log(SERVE_USAGE);
-  console.log("Starts a server for GitHub webhooks. Review requests and PR comment mentions of the token's GitHub user audit that PR. --audit-on-ready audits a PR once when it first becomes ready, including PRs created as ready.");
+  console.log("Optional settings come from $XDG_CONFIG_HOME/pronto/config.toml or ~/.config/pronto/config.toml; command-line values override. See GUIDE.md.");
+  console.log("Starts a server for GitHub webhooks. Review requests and PR comment mentions of the token's GitHub user audit that PR. --audit-on-ready[=true|false] audits a PR once when it first becomes ready, including PRs created as ready.");
   console.log("PRONTO_WEBHOOK_SECRET must be set to the secret configured on the webhook. Set the webhook content type to application/json and send Pull requests, Issue comments, Pull request review comments and Pull request reviews events.");
   console.log(`--port <n> sets the port to listen on (default: ${DEFAULT_PORT}; 0 picks a free port).`);
   console.log(`--host <address> sets the address to bind (default: ${DEFAULT_HOST}; use 0.0.0.0 to accept outside connections, behind TLS).`);
   console.log(`--concurrency <n> sets how many audits run at once (default: ${DEFAULT_CONCURRENCY}).`);
   console.log("--webhook-path <path> sets the path that receives deliveries (default: /webhook). GET /healthz reports health.");
-  console.log("--audit-on-ready triggers one audit at the PR's first ready-for-review event; repeat --audit-on-ready-exclude <owner/repo> to omit repositories from that trigger. --require-review-from <login> waits for at least one submitted review from that GitHub login before any audit proceeds. Matching submitted-review webhooks wake the gate; polling remains a fallback. Repeat --require-review-from for multiple logins.");
-  console.log("--verbose includes observed GitHub events and review metadata, ignored deliveries, delivery IDs, model tool calls, cache changes and full reports. MCP tool calls and audit trigger sources are logged at INFO.");
-  console.log("--mcp exposes audit tools and the discussion skill on the same HTTP listener (default: off), including task-based delivery of long audits to clients that declare MCP Tasks support. Requires PRONTO_MCP_TOKEN and --mcp-public-url <https-url> (or an HTTP loopback URL for local use); the token can run audits and publish reviews with apply=true. Terminate public HTTPS at a reverse proxy. See MCP.md.");
+  console.log("--audit-on-ready[=true|false] triggers one audit at the PR's first ready-for-review event; repeat --audit-on-ready-exclude <owner/repo> to omit repositories from that trigger. --require-review-from <login> waits for at least one submitted review from that GitHub login before any audit proceeds. Matching submitted-review webhooks wake the gate; polling remains a fallback. Repeat --require-review-from for multiple logins.");
+  console.log("--verbose[=true|false] includes observed GitHub events and review metadata, ignored deliveries, delivery IDs, model tool calls, cache changes and full reports. MCP tool calls and audit trigger sources are logged at INFO.");
+  console.log("--mcp[=true|false] exposes audit tools and the discussion skill on the same HTTP listener (default: off), including task-based delivery of long audits to clients that declare MCP Tasks support. Requires PRONTO_MCP_TOKEN and --mcp-public-url <https-url> (or an HTTP loopback URL for local use); the token can run audits and publish reviews with apply=true. Terminate public HTTPS at a reverse proxy. See MCP.md.");
   console.log("--mcp-allow-origin <https-origin> adds an exact allowed browser origin; repeat for multiple origins. MCP bearer auth is separate from webhook signatures. --mcp cannot yet be combined with --replicated-state.");
-  console.log("--replicated-state enables experimental term-isolated S3 state (default: off). Requires PRONTO_REPLICA_URL, PRONTO_LITESTREAM_BIN, AWS_REGION and AWS credentials. See REPLICATED_STATE.md. GET /readyz reports admission readiness; /healthz is liveness.");
-  console.log("The audit flags apply to every webhook audit. Webhook --approve and --apply default to false, so webhook audits preview unless configured otherwise; --report-skips enables skip reviews (default: off), which also require --apply to post. MCP run_audit defaults approve and apply to true, independently of these webhook flags; pass approve=false or apply=false to override. --force and --pr are not supported. Previously authorised publications can still recover.");
+  console.log("--replicated-state[=true|false] enables experimental term-isolated S3 state (default: off). Requires PRONTO_REPLICA_URL, PRONTO_LITESTREAM_BIN, AWS_REGION and AWS credentials. See REPLICATED_STATE.md. GET /readyz reports admission readiness; /healthz is liveness.");
+  console.log("The audit flags apply to every webhook audit. Webhook --approve and --apply default to false, so webhook audits preview unless configured otherwise; --report-skips[=true|false] enables or disables skip reviews (default: off), which also require --apply to post. MCP run_audit defaults approve and apply to true, independently of these webhook flags; pass approve=false or apply=false to override. --force and --pr are not supported. Previously authorised publications can still recover.");
 }
 
 export async function runServe(args: string[]): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) return printServeHelp();
-  const options = parseServeOptions(args);
+  const config = await loadProntoConfig();
+  const options = parseServeOptions(args, config);
   const log = createServeLogger({ verbose: options.verbose });
   // Validate the MCP authority and credential before GitHub/model setup. No second listener or runtime.
   const mcpOptions = options.mcp;

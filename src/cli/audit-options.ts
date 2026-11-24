@@ -1,26 +1,32 @@
 import { compileExclusions } from "../audit/exclusions.ts";
 import { parseReviewTarget } from "../github/reviews.ts";
+import type { AuditCliConfig } from "./config.ts";
 
-export const AUDIT_CLI_USAGE = "Usage: pronto [--skip <label>]... [--skip-drafts[=true|false]] [--skip-approved[=true|false]] [--report-skips] [--exclude <path>]... [--force] [--approve[=true|false]] [--allow-uncertain] [--approve-migrations] [--apply[=true|false]] [<number> | <branch> | <owner/repo#number> | <GitHub PR URL> | --pr <target>...] [provider/model-id]";
+export const AUDIT_CLI_USAGE = "Usage: pronto [--skip <label>]... [--skip-drafts[=true|false]] [--skip-approved[=true|false]] [--report-skips[=true|false]] [--exclude <path>]... [--force] [--approve[=true|false]] [--allow-uncertain[=true|false]] [--approve-migrations[=true|false]] [--apply[=true|false]] [<number> | <branch> | <owner/repo#number> | <GitHub PR URL> | --pr <target>...] [provider/model-id]";
 
-export const SERVE_USAGE = "Usage: pronto serve [--port <n>] [--host <address>] [--concurrency <n>] [--webhook-path <path>] [--verbose] [--audit-on-ready] [--audit-on-ready-exclude <owner/repo>]... [--require-review-from <login>]... [--replicated-state] [--mcp --mcp-public-url <https-url-or-http-loopback-url> [--mcp-allow-origin <https-origin>]...] [--skip <label>]... [--skip-drafts[=true|false]] [--skip-approved[=true|false]] [--report-skips] [--exclude <path>]... [--approve[=true|false]] [--allow-uncertain] [--approve-migrations] [--apply[=true|false]] [provider/model-id]";
+export const SERVE_USAGE = "Usage: pronto serve [--port <n>] [--host <address>] [--concurrency <n>] [--webhook-path <path>] [--verbose[=true|false]] [--audit-on-ready[=true|false]] [--audit-on-ready-exclude <owner/repo>]... [--require-review-from <login>]... [--replicated-state[=true|false]] [--mcp[=true|false] --mcp-public-url <https-url-or-http-loopback-url> [--mcp-allow-origin <https-origin>]...] [--skip <label>]... [--skip-drafts[=true|false]] [--skip-approved[=true|false]] [--report-skips[=true|false]] [--exclude <path>]... [--approve[=true|false]] [--allow-uncertain[=true|false]] [--approve-migrations[=true|false]] [--apply[=true|false]] [provider/model-id]";
 
-export function parseAuditOptions(args: string[], source: "cli" | "serve") {
+export function parseAuditOptions(args: string[], source: "cli" | "serve", config: AuditCliConfig = {}) {
   const usage = source === "cli" ? AUDIT_CLI_USAGE : SERVE_USAGE;
-  // These flags accept optional explicit values so preview and approval selection remain configurable.
-  const booleanFlags = ["--skip-drafts", "--skip-approved", "--approve", "--apply"];
-  const flags = ["--force", ...booleanFlags, "--report-skips", "--allow-uncertain", "--approve-migrations"];
+  const booleanFlags = ["--skip-drafts", "--skip-approved", "--report-skips", "--approve", "--allow-uncertain", "--approve-migrations", "--apply"];
+  const separatedValueBooleanFlags = ["--skip-drafts", "--skip-approved", "--approve", "--apply"];
+  const flags = ["--force", ...booleanFlags];
   const supplied = new Set<string>();
   const positional: string[] = [];
   const targets: string[] = [];
-  const skipLabels: string[] = [];
-  const exclude: string[] = [];
+  const cliSkipLabels: string[] = [];
+  const cliExclude: string[] = [];
   const booleans: Record<string, boolean> = {
-    "--skip-drafts": true, "--skip-approved": true,
-    "--approve": source === "cli", "--apply": source === "cli",
+    "--skip-drafts": config.skip_drafts ?? true,
+    "--skip-approved": config.skip_approved ?? true,
+    "--report-skips": config.report_skips ?? false,
+    "--approve": config.approve ?? source === "cli",
+    "--allow-uncertain": config.allow_uncertain ?? false,
+    "--approve-migrations": config.approve_migrations ?? false,
+    "--apply": config.apply ?? source === "cli",
   };
   for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
+    const arg = args[i]!;
     if (!arg.startsWith("-")) { positional.push(arg); continue; }
     if (source === "serve" && (arg === "--force" || arg === "--pr" || arg.startsWith("--pr="))) {
       const flag = arg === "--force" ? arg : "--pr";
@@ -39,7 +45,7 @@ export function parseAuditOptions(args: string[], source: "cli" | "serve") {
       if (!label?.trim() || (arg === "--skip" && label.startsWith("-"))) {
         throw new Error(`--skip requires a non-empty label\n${usage}`);
       }
-      skipLabels.push(label);
+      cliSkipLabels.push(label);
       continue;
     }
     if (arg === "--exclude" || arg.startsWith("--exclude=")) {
@@ -50,16 +56,16 @@ export function parseAuditOptions(args: string[], source: "cli" | "serve") {
       try { compileExclusions([path]); } catch (error) {
         throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
       }
-      exclude.push(path);
+      cliExclude.push(path);
       continue;
     }
-    const flag = booleanFlags.find((name) => arg.startsWith(`${name}=`)) ?? arg;
+    const flag = booleanFlags.find((name) => arg === name || arg.startsWith(`${name}=`)) ?? arg;
     if (!flags.includes(flag)) throw new Error(`Unknown audit option: ${arg}\n${usage}`);
     if (supplied.has(flag)) throw new Error(`${flag} can be supplied only once\n${usage}`);
     supplied.add(flag);
     if (booleanFlags.includes(flag)) {
       const value = arg.startsWith(`${flag}=`) ? arg.slice(flag.length + 1)
-        : ["true", "false"].includes(args[i + 1]) ? args[++i] : "true";
+        : separatedValueBooleanFlags.includes(flag) && ["true", "false"].includes(args[i + 1] ?? "") ? args[++i] : "true";
       if (value !== "true" && value !== "false") throw new Error(`${flag} must be true or false\n${usage}`);
       booleans[flag] = value === "true";
     }
@@ -68,13 +74,29 @@ export function parseAuditOptions(args: string[], source: "cli" | "serve") {
     : positional.length > (source === "cli" ? 2 : 1)) throw new Error(usage);
   // Serve takes no targets, so its one positional argument is the model.
   const selectors = source === "serve" ? [] : targets.length ? targets : [positional[0] ?? ""];
-  const requested = targets.length || source === "serve" ? positional[0] : positional[1];
-  if ((targets.length || source === "serve") && requested && (requested.includes("://") || !requested.includes("/"))) {
+  const cliRequested = targets.length || source === "serve" ? positional[0] : positional[1];
+  if ((targets.length || source === "serve") && cliRequested && (cliRequested.includes("://") || !cliRequested.includes("/"))) {
     throw new Error(`${source === "serve" ? "pronto serve takes no PR targets" : "Use --pr for every target in a batch"}; the only positional argument is provider/model-id\n${usage}`);
   }
   // Validate every explicit URL before credentials, storage or network access.
   for (const selector of selectors) if (selector.includes("://")) parseReviewTarget(selector);
-  return { selectors, requested, skipLabels, skipDrafts: booleans["--skip-drafts"], skipApproved: booleans["--skip-approved"], reportSkips: supplied.has("--report-skips"), exclude, force: supplied.has("--force"),
-    approve: booleans["--approve"], allowUncertain: supplied.has("--allow-uncertain"),
-    approveMigrations: supplied.has("--approve-migrations"), apply: booleans["--apply"] };
+
+  const skipLabels = cliSkipLabels.length ? cliSkipLabels : config.skip_labels ?? [];
+  const exclude = cliExclude.length ? cliExclude : config.exclude ?? [];
+  if (!cliSkipLabels.length && skipLabels.some((label) => !label.trim())) {
+    throw new Error("Configured audit.skip_labels must contain non-empty labels");
+  }
+  if (!cliExclude.length) {
+    for (const path of exclude) {
+      try { compileExclusions([path]); } catch (error) {
+        throw new Error(`Invalid configured audit.exclude path: ${(error as Error).message}`, { cause: error });
+      }
+    }
+  }
+  return {
+    selectors, requested: cliRequested ?? config.model, skipLabels,
+    skipDrafts: booleans["--skip-drafts"], skipApproved: booleans["--skip-approved"], reportSkips: booleans["--report-skips"],
+    exclude, force: supplied.has("--force"), approve: booleans["--approve"], allowUncertain: booleans["--allow-uncertain"],
+    approveMigrations: booleans["--approve-migrations"], apply: booleans["--apply"],
+  };
 }

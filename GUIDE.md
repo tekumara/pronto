@@ -8,6 +8,34 @@ One-shot CLI and MCP audits post a verdict review by default. When approval is e
 
 Use the [optional audit discussion chat](#optional-audit-discussion-chat) to ask about existing findings, author replies and evidence. To discuss them from another agent, expose the same tools and skill through [the authenticated MCP endpoint](MCP.md).
 
+## User configuration
+
+Pronto optionally reads `config.toml` from `$XDG_CONFIG_HOME/pronto/config.toml`. If `XDG_CONFIG_HOME` is unset, empty or relative, it uses `~/.config/pronto/config.toml`. A missing file leaves the existing command defaults unchanged. Invalid TOML, unknown keys and invalid option values stop the command with an error.
+
+The `[audit]` table configures one-shot audits and the audit options used by `pronto serve`. The `[serve]` table configures server-only options. Command-line values take precedence over the file, including explicit `false` values. If you supply a repeatable option on the command line, its values replace that option's configured list rather than adding to it.
+
+```toml
+[audit]
+# model = "provider/model-id"
+skip_labels = ["do not review"]
+skip_drafts = true
+skip_approved = true
+exclude = ["dist/**", "vendor/**"]
+# One-shot CLI audits normally submit eligible reviews; set false to preview.
+apply = false
+
+[serve]
+port = 8080
+host = "127.0.0.1"
+concurrency = 4
+webhook_path = "/webhook"
+verbose = false
+```
+
+Audit keys are `model`, `skip_labels`, `skip_drafts`, `skip_approved`, `report_skips`, `exclude`, `approve`, `allow_uncertain`, `approve_migrations` and `apply`. Server keys are `port`, `host`, `concurrency`, `webhook_path`, `verbose`, `replicated_state`, `mcp`, `mcp_public_url`, `mcp_allow_origins`, `audit_on_ready`, `audit_on_ready_exclude` and `require_review_from`. Use TOML booleans, integers, strings and arrays of strings as appropriate. For example, `mcp = true` requires `mcp_public_url` and `PRONTO_MCP_TOKEN`; keep credentials in environment variables, not this file.
+
+The CLI can explicitly disable or enable configurable boolean flags with `--flag=false` or `--flag=true`. This includes `--verbose`, `--replicated-state`, `--mcp`, `--audit-on-ready`, `--report-skips`, `--allow-uncertain` and `--approve-migrations`. PR targets, `--pr` and per-invocation `--force` remain command-line-only.
+
 ## Quick start
 
 You need Node.js 22.19 or newer and an existing Pi login. The project uses Node.js 26 for development; if you use mise, run `mise install node` to install it. If needed, run `pi` and use `/login` first.
@@ -178,11 +206,11 @@ Ignored-delivery logs include the PR URL and sender, plus the requested reviewer
 
 ### Options
 
-`--port <n>` (default `8080`; `0` picks a free port), `--host <address>`, `--concurrency <n>` (default `4`) and `--webhook-path <path>` (default `/webhook`) configure the server. `--audit-on-ready` enables the first-ready trigger. Repeat `--audit-on-ready-exclude <owner/repo>` to exclude repositories from that trigger only; review requests and comment mentions remain enabled, and draft-ready events use the normal requested-reviewer rule. Repeat `--require-review-from <login>` to gate audits on submitted reviews. These options are fixed at startup. `GET /healthz` reports health. The audit flags (`--skip`, `--skip-drafts`, `--skip-approved`, `--report-skips`, `--exclude`, `--approve`, `--allow-uncertain`, `--approve-migrations`, `--apply`) and an optional `provider/model-id` are also fixed at startup for webhook audits, as described in the [quick start](#quick-start). Without `--apply`, new webhook audits only log previews.
+`--port <n>` (default `8080`; `0` picks a free port), `--host <address>`, `--concurrency <n>` (default `4`) and `--webhook-path <path>` (default `/webhook`) configure the server. `--audit-on-ready[=true|false]` enables or disables the first-ready trigger. Repeat `--audit-on-ready-exclude <owner/repo>` to exclude repositories from that trigger only; review requests and comment mentions remain enabled, and draft-ready events use the normal requested-reviewer rule. Repeat `--require-review-from <login>` to gate audits on submitted reviews. These options are fixed at startup. `GET /healthz` reports health. The audit flags (`--skip`, `--skip-drafts`, `--skip-approved`, `--report-skips`, `--exclude`, `--approve`, `--allow-uncertain`, `--approve-migrations`, `--apply`) and an optional `provider/model-id` are also fixed at startup for webhook audits, as described in the [quick start](#quick-start). Boolean options that have a configurable value accept `=true` or `=false`, including `--report-skips=false` and `--approve-migrations=false`. Without `--apply`, new webhook audits only log previews.
 
-`--replicated-state` enables experimental term-isolated S3 state. It defaults to off; ordinary serve, audits and chat do not need replica configuration or start replication. See [replicated state setup, RustFS tests and safety limits](REPLICATED_STATE.md) before enabling it. `GET /readyz` reports admission readiness separately from `/healthz` liveness. An unready replicated process returns 503 for application requests, without forwarding them.
+`--replicated-state[=true|false]` enables or disables experimental term-isolated S3 state. It defaults to off; ordinary serve, audits and chat do not need replica configuration or start replication. See [replicated state setup, RustFS tests and safety limits](REPLICATED_STATE.md) before enabling it. `GET /readyz` reports admission readiness separately from `/healthz` liveness. An unready replicated process returns 503 for application requests, without forwarding them.
 
-`--mcp --mcp-public-url <https-url-or-http-loopback-url>` adds an MCP endpoint to this listener. It requires `PRONTO_MCP_TOKEN`, which lets clients read and run audits; `run_audit` publishes reviews by default. Existing read-only MCP tokens gain this write permission. MCP is disabled by default and cannot be combined with `--replicated-state`. See [MCP setup](MCP.md) for access and client requirements.
+`--mcp[=true|false] --mcp-public-url <https-url-or-http-loopback-url>` adds or disables an MCP endpoint on this listener. It requires `PRONTO_MCP_TOKEN`, which lets clients read and run audits; `run_audit` publishes reviews by default. Existing read-only MCP tokens gain this write permission. MCP is disabled by default and cannot be combined with `--replicated-state`. See [MCP setup](MCP.md) for access and client requirements.
 
 `--force` and `--pr` are rejected. `--force` would bypass the assessment cache on every delivery. To audit a branch named `serve` from the CLI, write `pronto --pr serve`.
 
@@ -200,7 +228,7 @@ Serve mode logs a compact activity feed. Each line has a UTC timestamp, level an
 
 `Queued` means the delivery was accepted, even if an audit slot is available immediately. `Preparing` means the audit is making GitHub checks and fetching evidence. `Started` means the evidence is saved and ready for assessment. Preparation can instead end with a skip, a resumed snapshot or a reused assessment. The final elapsed time includes the GitHub checks and evidence fetch, not just model work.
 
-MCP tool calls are logged at `INFO` with the tool name, outcome and duration. Each audit also records whether a GitHub webhook or the MCP `run_audit` tool triggered it. Add `--verbose` to include observed GitHub event actions and review metadata, ignored deliveries, duplicates, coalesced requests, delivery IDs, model tool calls, cache changes and full reports. Event logs omit comment bodies and the full payload. Every line of a multiline report keeps its timestamp and PR label so concurrent audits remain identifiable. The regular CLI still prints its full report by default.
+MCP tool calls are logged at `INFO` with the tool name, outcome and duration. Each audit also records whether a GitHub webhook or the MCP `run_audit` tool triggered it. Add `--verbose[=true|false]` to include or omit observed GitHub event actions and review metadata, ignored deliveries, duplicates, coalesced requests, delivery IDs, model tool calls, cache changes and full reports. Event logs omit comment bodies and the full payload. Every line of a multiline report keeps its timestamp and PR label so concurrent audits remain identifiable. The regular CLI still prints its full report by default.
 
 Retries, failures, recovery and shutdown messages remain visible without `--verbose`. Warnings and errors go to stderr; activity and debug messages go to stdout. For example, capture both with `pronto serve --apply 2>&1 | tee -a pronto.log`.
 

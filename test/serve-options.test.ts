@@ -69,7 +69,7 @@ for (const [args, message] of [
   [["--audit-on-ready-exclude", "owner/.."], /--audit-on-ready-exclude must be an owner\/repo name/],
   [["--require-review-from", "@copilot"], /--require-review-from must be a GitHub login/],
   [["--replicated-state", "--replicated-state"], /--replicated-state can be supplied only once/],
-  [["--replicated-state=false"], /Unknown audit option/],
+  [["--replicated-state=maybe"], /--replicated-state must be true or false/],
   [["--webhook-path", "/readyz"], /\/readyz is also reserved/],
   [["--port"], /--port requires a value/],
   [["--port", "--apply"], /--port requires a value/],

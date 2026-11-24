@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -95,6 +95,37 @@ async function selectionFixture(t: TestContext, labels: string[] = [], reviews: 
   });
 }
 
+test("CLI reads user config and an explicit repeatable flag replaces its configured list", { timeout: 20_000 }, async (t) => {
+  const f = await selectionFixture(t, ["skip-audit"]);
+  const xdg = join(f.directory, "xdg");
+  await mkdir(join(xdg, "pronto"), { recursive: true });
+  await writeFile(join(xdg, "pronto", "config.toml"), '[audit]\nskip_labels = ["skip-audit"]\n');
+  const env = { PATH: f.cwd, XDG_CONFIG_HOME: xdg };
+
+  const skipped = await f.run("", [prUrl, "--apply=false"], { env });
+  assert.match(skipped, /Skipping .*matching skip label/);
+  assert.doesNotMatch(skipped, /PR title:|Verdict:/);
+
+  const overridden = await f.run("", [prUrl, "--skip", "other", "--apply=false"], { env });
+  assert.match(overridden, /PR title: Selected PR/);
+  assert.match(overridden, /Verdict:/);
+  assert.doesNotMatch(overridden, /Skipping/);
+});
+
+test("CLI rejects invalid user config before GitHub, model or state access", { timeout: 20_000 }, async (t) => {
+  const f = await fixture(t, () => assert.fail("Invalid configuration must not call the model"), {
+    entrypoint: resolve("src/cli/audit.ts"), github: () => assert.fail("Invalid configuration must not call GitHub"),
+  });
+  const xdg = join(f.directory, "xdg");
+  await mkdir(join(xdg, "pronto"), { recursive: true });
+  await writeFile(join(xdg, "pronto", "config.toml"), "[audit]\nskip_drafts = 1\n");
+  const { child, done } = f.start([prUrl], { env: { PATH: f.cwd, XDG_CONFIG_HOME: xdg } });
+  child.stdin.end();
+  const result = await done;
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Invalid Pronto config.*audit\.skip_drafts must be a boolean/);
+  await assert.rejects(readdir(f.stateDir), { code: "ENOENT" });
+});
 
 for (const { name, args, head = "feature/pr-inference", commands = [], repository = "", fixtureRepository = "acme/demo", checkout = true, state = "OPEN", expectedUrl = prUrl } of [
   { name: "current branch", args: [] },

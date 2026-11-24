@@ -355,7 +355,7 @@ test("invalid audit flags are rejected before audit storage or network access", 
   const f = await fixture(t, () => assert.fail("Invalid commands must not reach the model"), { entrypoint: audit, github: github.handler });
   for (const args of [[url, "--froce"], [url, "--force", "--force"],
     [url, "--comment"], [url, "--approve", "--approve=false"], [url, "--approve=maybe"],
-    [url, "--approve-migrations", "--approve-migrations"], [url, "--approve-migrations=false"],
+    [url, "--approve-migrations", "--approve-migrations"],
     [url, "--apply", "--apply=false"], [url, "--apply=maybe"], [url, "--dry-run"], [url, "--apply", "--dry-run"], [url, "local/test", "extra"],
     [url, "--sticky"], [url, "--sticky=false"],
     [url, "--exclude"], [url, "--exclude="], [url, "--exclude", "--apply"], [url, "--exclude", "/"], [url, "--exclude=./"]]) {
