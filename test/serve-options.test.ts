@@ -7,7 +7,7 @@ test("serve defaults to a local server that only previews", () => {
     selectors: [], requested: undefined, skipLabels: [], skipDrafts: true, skipApproved: true, reportSkips: false, exclude: [], force: false,
     approve: false, allowUncertain: false, approveMigrations: false, apply: false,
     port: 8080, host: "127.0.0.1", concurrency: 4, path: "/webhook", verbose: false, replicatedState: false, mcp: undefined,
-    auditOnReady: false, requiredReviewers: [],
+    auditOnReady: false, auditOnReadyExcludeRepos: [], requiredReviewers: [],
   });
 });
 
@@ -27,10 +27,12 @@ test("serve takes its own flags as separate or joined values", () => {
   assert.equal(parseServeOptions(["--port", "0"]).port, 0, "0 picks a free port");
 });
 
-test("serve can trigger on first ready and require one submitted review from each configured login", () => {
-  const options = parseServeOptions(["--audit-on-ready", "--require-review-from", "Copilot-Pull-Request-Reviewer[bot]",
+test("serve can trigger on first ready, exclude repositories, and require submitted reviews", () => {
+  const options = parseServeOptions(["--audit-on-ready", "--audit-on-ready-exclude", "Acme/demo", "--audit-on-ready-exclude=other/repo",
+    "--audit-on-ready-exclude=ACME/DEMO", "--require-review-from", "Copilot-Pull-Request-Reviewer[bot]",
     "--require-review-from=alice", "--require-review-from=ALICE"]);
   assert.equal(options.auditOnReady, true);
+  assert.deepEqual(options.auditOnReadyExcludeRepos, ["Acme/demo", "other/repo"], "duplicate repository names are de-duplicated case-insensitively");
   assert.deepEqual(options.requiredReviewers, ["Copilot-Pull-Request-Reviewer[bot]", "alice"], "duplicate logins are de-duplicated case-insensitively");
 });
 
@@ -61,6 +63,10 @@ for (const [args, message] of [
   [["--verbose", "--verbose"], /--verbose can be supplied only once/],
   [["--audit-on-ready", "--audit-on-ready"], /--audit-on-ready can be supplied only once/],
   [["--require-review-from"], /--require-review-from requires a value/],
+  [["--audit-on-ready-exclude"], /--audit-on-ready-exclude requires a value/],
+  [["--audit-on-ready-exclude", "owner/repo"], /--audit-on-ready-exclude requires --audit-on-ready/],
+  [["--audit-on-ready-exclude", "owner"], /--audit-on-ready-exclude must be an owner\/repo name/],
+  [["--audit-on-ready-exclude", "owner/.."], /--audit-on-ready-exclude must be an owner\/repo name/],
   [["--require-review-from", "@copilot"], /--require-review-from must be a GitHub login/],
   [["--replicated-state", "--replicated-state"], /--replicated-state can be supplied only once/],
   [["--replicated-state=false"], /Unknown audit option/],

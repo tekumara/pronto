@@ -122,12 +122,13 @@ export function verifySignature(secret: string, body: string | Uint8Array, heade
 
 /**
  * Decides what a verified delivery means for `login`, the GitHub user Pronto reviews as. Audits start for review
- * requests, requested drafts becoming ready, configured first-ready events and new or edited PR comments mentioning that user.
+ * requests, requested drafts becoming ready, configured first-ready events and new or edited PR comments mentioning that user. Repositories in the audit-on-ready exclusion list retain all other triggers.
  * Marked audit output is ignored so Pronto does not start audits in response to its own verdicts.
  *
  * The event header is not covered by the signature and the payload is unbounded, so reasons are fixed strings.
  */
-export function classifyDelivery(event: string | undefined, payload: unknown, login: string, { auditOnReady = false }: { auditOnReady?: boolean } = {}): Delivery {
+export function classifyDelivery(event: string | undefined, payload: unknown, login: string,
+  { auditOnReady = false, auditOnReadyExcludeRepos = [] }: { auditOnReady?: boolean; auditOnReadyExcludeRepos?: readonly string[] } = {}): Delivery {
   if (!login) throw new Error("The reviewer login is required to classify deliveries.");
   const ignore = (reason: string): Delivery => ({ kind: "ignore", reason });
   if (event === "ping") return { kind: "pong" };
@@ -137,6 +138,14 @@ export function classifyDelivery(event: string | undefined, payload: unknown, lo
   const pull = event === "issue_comment" ? object(object(body?.issue)?.pull_request) : object(body?.pull_request);
   if (!body || !pull) return ignore(isComment ? "comment is not on a pull request" : "malformed pull_request payload");
   const me = login.toLowerCase();
+  const excludedRepos = new Set(auditOnReadyExcludeRepos.map((repository) => repository.toLowerCase()));
+  const readyAuditExcluded = (): boolean => {
+    if (!auditOnReady || !excludedRepos.size || typeof pull.html_url !== "string") return false;
+    try {
+      const target = parseReviewTarget(pull.html_url);
+      return excludedRepos.has(`${target.owner}/${target.repo}`.toLowerCase());
+    } catch { return false; }
+  };
   let reason: string;
   let firstReady = false;
   if (isComment) {
@@ -149,6 +158,7 @@ export function classifyDelivery(event: string | undefined, payload: unknown, lo
     if (!mentionsLogin(comment.body, me)) return ignore("comment does not mention this user");
     reason = "mentioned in a pull request comment";
   } else if (body.action === "opened" && auditOnReady && pull.draft === false) {
+    if (readyAuditExcluded()) return ignore("repository excluded from audit-on-ready");
     reason = "first ready for review";
     firstReady = true;
   } else if (body.action === "review_requested") {
@@ -156,7 +166,7 @@ export function classifyDelivery(event: string | undefined, payload: unknown, lo
     if (loginOf(body.requested_reviewer) !== me) return ignore("review not requested from this user");
     reason = "review requested";
   } else if (body.action === "ready_for_review") {
-    if (auditOnReady) {
+    if (auditOnReady && !readyAuditExcluded()) {
       reason = "first ready for review";
       firstReady = true;
     } else {

@@ -227,6 +227,23 @@ test("hands over a draft that became ready while the reviewer was requested", as
   assert.deepEqual(enqueued, [url]);
 });
 
+test("excludes configured repositories only from first-ready audits", async (t) => {
+  const excludedUrl = "https://github.com/owner/repo/pull/42";
+  const otherUrl = "https://github.com/elsewhere/project/pull/7";
+  const { base, enqueued, admissions, logs } = await start(t, { auditOnReady: true, auditOnReadyExcludeRepos: ["OWNER/REPO"] });
+  const opened = (target: string) => JSON.stringify({ action: "opened", sender: { login: "author" }, pull_request: { html_url: target, draft: false } });
+  assert.equal((await deliver(base, opened(excludedUrl))).status, 204);
+  assert.deepEqual(enqueued, []);
+  assert.match(logs.at(-1)!.message, /Ignored: repository excluded from audit-on-ready/);
+
+  assert.equal((await deliver(base, opened(otherUrl))).status, 202);
+  assert.deepEqual(enqueued, [otherUrl]);
+  assert.deepEqual(admissions, [{ firstReady: true, reason: "first ready for review" }]);
+
+  assert.equal((await deliver(base, reviewRequested("me", excludedUrl))).status, 202, "an excluded repository can still trigger through a review request");
+  assert.deepEqual(enqueued, [otherUrl, excludedUrl]);
+});
+
 test("passes first-ready audit intent to the durable queue", async (t) => {
   const { base, enqueued, admissions } = await start(t, { auditOnReady: true });
   const opened = JSON.stringify({ action: "opened", sender: { login: "author" }, pull_request: { html_url: url, draft: false } });

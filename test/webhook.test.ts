@@ -81,6 +81,27 @@ test("audit-on-ready triggers for a PR created ready or a draft's first ready tr
   assert.equal(classifyDelivery("pull_request", { action: "opened", pull_request: pull({ draft: true }) }, "me", options).kind, "ignore");
 });
 
+test("audit-on-ready exclusions match repositories case-insensitively without suppressing other triggers", () => {
+  const options = { auditOnReady: true, auditOnReadyExcludeRepos: ["OWNER/REPO"] };
+  const opened = { action: "opened", sender: { login: "author" }, pull_request: pull({ draft: false }) };
+  assert.deepEqual(classifyDelivery("pull_request", opened, "me", options),
+    { kind: "ignore", reason: "repository excluded from audit-on-ready" });
+
+  const readyNotRequested = { action: "ready_for_review", pull_request: pull({ draft: false, requested_reviewers: [] }) };
+  assert.deepEqual(classifyDelivery("pull_request", readyNotRequested, "me", options),
+    { kind: "ignore", reason: "pull request is ready but this user is not a requested reviewer" });
+
+  const readyAndRequested = { action: "ready_for_review", sender: { login: "author" }, pull_request: pull({ draft: false, requested_reviewers: [{ login: "me" }] }) };
+  assert.deepEqual(classifyDelivery("pull_request", readyAndRequested, "me", options),
+    { kind: "audit", url, reason: "ready for review while requested", requester: "author" });
+  assert.equal(classifyDelivery("pull_request", requested({ login: "me" }), "me", options).kind, "audit", "review requests still trigger audits");
+
+  const anotherRepo = "https://github.com/another/repo/pull/42";
+  const otherOpened = { action: "opened", sender: { login: "author" }, pull_request: pull({ html_url: anotherRepo, draft: false }) };
+  assert.deepEqual(classifyDelivery("pull_request", otherOpened, "me", options),
+    { kind: "audit", url: anotherRepo, reason: "first ready for review", requester: "author", firstReady: true });
+});
+
 test("ignores a ready draft that is not waiting on the reviewer", () => {
   for (const requested_reviewers of [[], [{ login: "other" }], undefined]) {
     const ready = { action: "ready_for_review", pull_request: pull({ requested_reviewers }) };

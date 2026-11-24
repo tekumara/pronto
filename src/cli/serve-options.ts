@@ -5,7 +5,7 @@ export const DEFAULT_PORT = 8080;
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_CONCURRENCY = 4;
 
-const valueFlags = ["--port", "--host", "--concurrency", "--webhook-path", "--mcp-public-url", "--mcp-allow-origin", "--require-review-from"];
+const valueFlags = ["--port", "--host", "--concurrency", "--webhook-path", "--mcp-public-url", "--mcp-allow-origin", "--require-review-from", "--audit-on-ready-exclude"];
 
 /** Serve-only flags, then the audit flags that apply to every audit the server runs. */
 export function parseServeOptions(args: string[]) {
@@ -14,6 +14,7 @@ export function parseServeOptions(args: string[]) {
   let mcpEnabled = false;
   let auditOnReady = false;
   const requiredReviewers: string[] = [];
+  const auditOnReadyExcludeRepos: string[] = [];
   const allowedOrigins: string[] = [];
   const values = new Map<string, string>();
   const rest: string[] = [];
@@ -44,7 +45,12 @@ export function parseServeOptions(args: string[]) {
     const value = arg === flag ? args[++i] : arg.slice(flag.length + 1);
     if (!value?.trim() || (arg === flag && value.startsWith("-"))) throw new Error(`${flag} requires a value\n${SERVE_USAGE}`);
     if (flag === "--mcp-allow-origin") allowedOrigins.push(value);
-    else if (flag === "--require-review-from") {
+    else if (flag === "--audit-on-ready-exclude") {
+      if (!/^[\w-]+\/[\w.-]+$/.test(value) || value.split("/").some((part) => part === "." || part === "..")) {
+        throw new Error(`--audit-on-ready-exclude must be an owner/repo name\n${SERVE_USAGE}`);
+      }
+      if (!auditOnReadyExcludeRepos.some((repo) => repo.toLowerCase() === value.toLowerCase())) auditOnReadyExcludeRepos.push(value);
+    } else if (flag === "--require-review-from") {
       if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}(?:\[bot\])?$/.test(value)) {
         throw new Error(`--require-review-from must be a GitHub login\n${SERVE_USAGE}`);
       }
@@ -53,6 +59,9 @@ export function parseServeOptions(args: string[]) {
       if (values.has(flag)) throw new Error(`${flag} can be supplied only once\n${SERVE_USAGE}`);
       values.set(flag, value);
     }
+  }
+  if (auditOnReadyExcludeRepos.length && !auditOnReady) {
+    throw new Error(`--audit-on-ready-exclude requires --audit-on-ready\n${SERVE_USAGE}`);
   }
   const integer = (flag: string, fallback: number, min: number, max: number, description: string) => {
     const value = values.get(flag);
@@ -78,5 +87,5 @@ export function parseServeOptions(args: string[]) {
     if ([path, "/healthz", "/readyz"].includes(endpoint.pathname)) throw new Error(`The MCP path must differ from the webhook, health and readiness paths\n${SERVE_USAGE}`);
   }
   return { ...parseAuditOptions(rest, "serve"), port, host: values.get("--host") ?? DEFAULT_HOST, concurrency, path, verbose, replicatedState, mcp,
-    auditOnReady, requiredReviewers };
+    auditOnReady, auditOnReadyExcludeRepos, requiredReviewers };
 }

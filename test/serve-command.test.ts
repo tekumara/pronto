@@ -227,6 +227,26 @@ test("serve audits only once on a PR's first ready-for-review event", { timeout:
   assert.equal((await second.done).code, 0);
 });
 
+test("serve command applies audit-on-ready exclusions without blocking other audit triggers", { timeout: 40_000 }, async (t) => {
+  const gh = github();
+  let modelCalls = 0;
+  const f = await fixture(t, (_body, response) => { modelCalls++; assess(response); }, { entrypoint: resolve("src/cli/audit.ts"), github: gh.handler });
+  const run = f.start(["serve", "--port", "0", "--audit-on-ready", "--audit-on-ready-exclude=ACME/DEMO"], { env });
+  const out = watchOutput(run.child);
+  const [, port] = await out.until(/Listening on http:\/\/127\.0\.0\.1:(\d+)\/webhook/);
+  const base = `http://127.0.0.1:${port}`;
+  const openedReady = JSON.stringify({ action: "opened", sender: { login: "author" },
+    pull_request: { html_url: prUrl, draft: false, head: { sha: headSha } } });
+  assert.equal((await deliver(base, openedReady, { id: "excluded-open" })).status, 204);
+  assert.equal(modelCalls, 0, "an excluded repository is not audited by the first-ready trigger");
+
+  assert.deepEqual(await (await deliver(base, reviewRequested("me", prUrl), { id: "still-review-requested" })).json(), { status: "queued" });
+  await out.until(/INFO\s+acme\/demo#7\s+Preview only · would comment/);
+  assert.equal(modelCalls, 1, "review-request triggers remain enabled for an excluded repository");
+  run.child.kill("SIGTERM");
+  assert.equal((await run.done).code, 0);
+});
+
 test("serve durably waits for the first required review and includes its inline comments", { timeout: 50_000 }, async (t) => {
   const gh = github();
   let modelCalls = 0;

@@ -20,6 +20,8 @@ export type WebhookServerOptions = {
   onReviewSubmitted?: (url: string, reviewer: string) => void;
   /** Audit once when a PR is first ready, whether opened ready or converted from draft. */
   auditOnReady?: boolean;
+  /** Repositories that do not receive the first-ready audit trigger. Names are case-insensitive owner/repo pairs. */
+  auditOnReadyExcludeRepos?: readonly string[];
   /** Application admission gate. Health stays live while standby or bootstrapping. */
   ready?: () => boolean;
   /** Optional MCP endpoint. This listener also owns its shutdown. */
@@ -65,7 +67,7 @@ function send(res: ServerResponse, status: number, body?: object, headers: Recor
 }
 
 /** Receives GitHub deliveries. Waits for durable admission, not audit execution: GitHub gives up on a slow response. */
-export function createWebhookServer({ secret, login, enqueue, onReviewSubmitted, auditOnReady = false, ready = () => true, mcp, path = DEFAULT_WEBHOOK_PATH, maxBodyBytes = MAX_BODY_BYTES, log = createServeLogger() }: WebhookServerOptions) {
+export function createWebhookServer({ secret, login, enqueue, onReviewSubmitted, auditOnReady = false, auditOnReadyExcludeRepos = [], ready = () => true, mcp, path = DEFAULT_WEBHOOK_PATH, maxBodyBytes = MAX_BODY_BYTES, log = createServeLogger() }: WebhookServerOptions) {
   if (!secret) throw new Error("A webhook secret is required.");
   if (!login) throw new Error("The reviewer login is required.");
   if (mcp && [path, "/healthz", "/readyz"].includes(mcp.path)) throw new Error("The MCP path must differ from the webhook, health and readiness paths.");
@@ -106,7 +108,7 @@ export function createWebhookServer({ secret, login, enqueue, onReviewSubmitted,
     if (observation) log("debug", "webhook", `Observed GitHub event · ${observation}`, detail);
     const submittedReview = submittedReviewWebhook(event, payload);
     if (submittedReview) onReviewSubmitted?.(submittedReview.url, submittedReview.reviewer);
-    const delivery = classifyDelivery(event, payload, login, { auditOnReady });
+    const delivery = classifyDelivery(event, payload, login, { auditOnReady, auditOnReadyExcludeRepos });
     if (delivery.kind === "pong") return send(res, 200, { status: "pong" });
     if (delivery.kind === "ignore") {
       log("debug", "webhook", `Ignored: ${delivery.reason} (${formatDeliveryContext(event, payload)})`, detail);
