@@ -235,6 +235,12 @@ test("CLI audit assesses a closed, unmerged PR using remote pinned code, rejects
   assert.ok(rejection.includes("https://example.com/also-invented"));
   assert.match(rejection, /Use supplied PR, comment or reply URLs/);
   // Guard the policy delivered to the model, not a simulated model's judgement of claims.
+  assert.match(policy, /Judge a reasoned reply together with the finding, quoted context, discussion and available\s+pinned code/);
+  assert.match(policy, /A concise explanation can address a concern if the evidence supports why it does not apply\s+or is acceptable in context/);
+  assert.match(policy, /Before declaring an explanation\s+unsupported, inspect the relevant available code or patch and identify missing or contradictory\s+evidence/);
+  assert.match(policy, /Quoted prior review text is not itself a new human demand/);
+  assert.match(policy, /A check's failure and threshold alone do not establish a mandatory merge requirement\s+or contradict a supported explanation/);
+  assert.match(policy, /State what remains unverified and what still fails; do not infer check enforcement\s+when it is unknown/);
   assert.match(policy, /Accept specific reports of external testing, deployment or operator verification/);
   assert.match(policy, /Do not mark a finding uncertain\s+solely because these external results cannot be independently inspected\./);
   assert.match(policy, /For reported testing, state that the results were not independently inspected\./);

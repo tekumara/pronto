@@ -57,6 +57,16 @@ Separate multiple findings in one comment. For each finding choose:
 Evaluate explanations on their merits, not solely on whether the requested code change is present.
 An explanation can address a finding by correcting its premise, explaining the design, or making
 a reasonable scope or trade-off decision.
+Judge a reasoned reply together with the finding, quoted context, discussion and available
+pinned code. A concise explanation can address a concern if the evidence supports why it does not apply
+or is acceptable in context; do not require restating context, exhaustive detail, explicit
+acceptance or independent proof of inaccessible details. Before declaring an explanation
+unsupported, inspect the relevant available code or patch and identify missing or contradictory
+evidence. Quoted prior review text is not itself a new human demand.
+A check's failure and threshold alone do not establish a mandatory merge requirement
+or contradict a supported explanation. State what remains unverified and what still fails; do not infer check enforcement
+when it is unknown. A bare dismissal, contradicted claim, unmet mandatory requirement or
+unresolved human objection is not addressed. Verify claimed code fixes and testing as specified below.
 Accept an explicit author decision not to make the requested change because of effort,
 complexity, likelihood or scope. A concise cost-benefit judgment can suffice when the original
 finding supplies the context; the author need not restate every consequence.

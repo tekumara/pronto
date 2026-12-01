@@ -322,6 +322,10 @@ Findings appear in saved source order, then in the order within each source's as
 
 `addressed` can mean a code fix, an adequate explanation, an explicit future-work deferral, specific reported testing or an author-reported external artifact change. A scope or trade-off decision can address a finding without implementing the requested change.
 
+The auditor judges a reasoned reply alongside the finding, quoted context, discussion and available pinned code. A concise explanation can address a concern when the evidence supports why it does not apply or is acceptable. The author need not restate context, provide exhaustive detail, explicitly accept a failure or independently prove inaccessible details. Before declaring an explanation unsupported, the auditor inspects relevant available code or patches and identifies missing or contradictory evidence. Quoted prior review text is not itself a new human demand.
+
+A check's failure and threshold alone do not establish a mandatory merge requirement or contradict a supported explanation. The auditor states what remains unverified and what still fails; it does not infer check enforcement when unknown. Bare dismissals, contradicted claims, unmet mandatory requirements and unresolved human objections remain outstanding. Verification rules for claimed code fixes and testing still apply.
+
 An explicit author decision not to fix a finding because of effort, complexity, likelihood or scope can qualify. A concise reply can be enough when the original finding supplies the context. Risk acceptance is not risk elimination: the auditor does not require a new safeguard, quantified probability or code change merely because a known bug remains possible.
 
 A bot's “blocking” label does not establish a mandatory requirement. Explicit project requirements and unresolved human demands for a fix remain blocking. The auditor reads the full discussion, including later replies that soften a demand or leave the decision to the author.
