@@ -17,8 +17,8 @@ async function main() {
     console.log("Without a target, selects the current branch's PR using local Git configuration and the GitHub API. Set GH_REPO=owner/repo to select a number or branch without a checkout. Explicit URLs and owner/repo#number targets need neither Git nor a checkout.");
     console.log("--skip <label> skips the audit if the PR has that label (case-insensitive). Repeat for multiple labels; any match skips, even with --force or --apply. CLI values replace configured skip labels.");
     console.log("--skip-drafts skips the audit if the PR is a draft (default: true; --skip-drafts=false audits anyway). Applies even with --force, --apply or --approve.");
-    console.log("--skip-approved skips the audit if any reviewer has already approved the PR's current head commit (default: true; --skip-approved=false audits anyway). Applies even with --force.");
-    console.log("--report-skips[=true|false] previews skip reviews, or posts them with --apply (default: off). Your own current approval remains a quiet skip.");
+    console.log("--skip-approved skips an approved current head unless GitHub still requires a review (default: true; --skip-approved=false audits anyway). Applies even with --force.");
+    console.log("--report-skips[=true|false] previews skip reviews, or posts them with --apply (default: off). Skips based on your own approval remain quiet.");
     console.log("--exclude <path> leaves matching changed files out of the size limit and the audit; their patches are withheld and they are listed in the output. Repeat for multiple paths. Paths are repository-relative: * and ? stay within a directory, ** crosses directories, and a directory excludes everything under it.");
     console.log("--force bypasses the assessment cache and restarts any unfinished audit.");
     console.log("--approve[=true|false] selects approval when eligible (default: true; --approve=false selects a COMMENT review).");

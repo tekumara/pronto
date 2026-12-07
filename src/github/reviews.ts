@@ -229,6 +229,31 @@ export async function findApprovals(target: ReviewTarget, headSha: string, signa
     .map((review) => review.user!.login);
 }
 
+/** Check GitHub's aggregate review requirement against the same commits as the approval lookup. */
+export async function isReviewRequired(target: ReviewTarget, headSha: string, baseSha: string, signal?: AbortSignal): Promise<boolean> {
+  const client = github(signal);
+  const result = await client.request<{
+    data?: { repository?: { pullRequest?: { headRefOid?: string; baseRefOid?: string; reviewDecision?: string | null } | null } | null };
+    errors?: { message: string }[];
+  }>(client.graphql, {
+    query: `query PullRequestReviewDecision($owner:String!,$repo:String!,$pr:Int!) {
+      repository(owner:$owner,name:$repo) { pullRequest(number:$pr) { headRefOid baseRefOid reviewDecision } }
+    }`,
+    variables: { owner: target.owner, repo: target.repo, pr: target.pr },
+  });
+  if (result.errors?.length) throw new Error(`GitHub GraphQL: ${result.errors.map((error) => error.message).join("; ")}`);
+  const pr = result.data?.repository?.pullRequest;
+  const decision = pr?.reviewDecision;
+  if (!pr || typeof pr.headRefOid !== "string" || typeof pr.baseRefOid !== "string"
+    || (decision !== null && decision !== "APPROVED" && decision !== "CHANGES_REQUESTED" && decision !== "REVIEW_REQUIRED")) {
+    throw new Error("GitHub review decision is unavailable");
+  }
+  if (pr.headRefOid !== headSha || pr.baseRefOid !== baseSha) {
+    throw new Error("PR commits changed while checking review requirements. Run the audit again.");
+  }
+  return decision === "REVIEW_REQUIRED";
+}
+
 /** GitHub logins that have submitted at least one review on this PR. */
 export async function findSubmittedReviewers(target: ReviewTarget, signal?: AbortSignal): Promise<Set<string>> {
   const client = github(signal);

@@ -4,7 +4,7 @@ import {
   AssistantEntry, LiveDoc, ToolResultEntry, UsageDoc,
   type Conversation, type ConversationId, type ConversationView, type Cursor, type Harness, type LiveState, type ModelRef,
 } from "@earendil-works/pi-durable";
-import { fetchChangedFiles, fetchPullRequest, fetchReviewSnapshot, fetchViewerLogin, findApprovals, isAuditComment, submitAuditReview, type ChangedFile, type ReviewSnapshot, type ReviewTarget } from "../github/reviews.ts";
+import { fetchChangedFiles, fetchPullRequest, fetchReviewSnapshot, fetchViewerLogin, findApprovals, isAuditComment, isReviewRequired, submitAuditReview, type ChangedFile, type ReviewSnapshot, type ReviewTarget } from "../github/reviews.ts";
 import { stripControlCharacters, type LogLevel } from "../logging.ts";
 import type { AuditDiagnostics } from "./audit-diagnostics.ts";
 import { AuditDocument, AuditIdentity, AuditRuns, AuditSkips, PublicationRequests,
@@ -253,7 +253,7 @@ export async function auditRequest({ target, options, repository, context, log, 
     }
     if (options.skipApproved ?? true) {
       const approvers = await findApprovals(target, pr.head.sha, context.abortSignal);
-      if (approvers.length) {
+      if (approvers.length && !await isReviewRequired(target, pr.head.sha, pr.base.sha, context.abortSignal)) {
         const viewer = await fetchViewerLogin(context.abortSignal);
         const ownApproval = approvers.find((login) => login.toLowerCase() === viewer.toLowerCase());
         const approver = ownApproval ?? approvers[0]!;

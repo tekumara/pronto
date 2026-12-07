@@ -89,7 +89,7 @@ Pronto skips the audit if the PR:
 - is a draft, unless you enable draft audits
 - has a label you configured Pronto to skip
 - changes more than 10,000 lines, counting additions and deletions after configured file exclusions
-- already has a reviewer’s approval on the current commit, unless you enable audits of approved PRs
+- already has a reviewer’s approval on the current commit and GitHub does not report that a review is required, unless you enable audits of approved PRs
 
 Pronto logs and saves the reason for every skip without calling the model. To also get a GitHub comment or a preview of it, set `--report-skips` on the CLI or `reportSkips: true` in MCP. Skip comments follow the same submission settings as verdict reviews and never approve the PR.
 

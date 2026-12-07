@@ -38,7 +38,8 @@ function github(user: (response: ServerResponse) => void = (response) => respons
     assert.equal(request.method, path === "/github/graphql" ? "POST" : "GET");
     if (path === "/github/user") return user(response);
     if (path === "/github/graphql") {
-      return json({ data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } });
+      return json({ data: { repository: { pullRequest: { headRefOid: headSha, baseRefOid: "b".repeat(40), reviewDecision: "APPROVED",
+        reviewThreads: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } });
     }
     if (path === pull) {
       return json({ html_url: target, title: "Served PR", body: "", merged: state.merged, draft: state.draft, labels: state.labels.map((name) => ({ name })), changed_files: state.files.length,

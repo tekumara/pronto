@@ -28,7 +28,9 @@ for (const { name, metadata, flags = [] as string[], reason, approved = false, o
         const path = request.url!.split("?")[0];
         requests.push(`${request.method} ${path}`);
         const json = (value: unknown) => response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(value));
-        if (request.method === "POST") {
+        if (path === "/github/graphql") {
+          json({ data: { repository: { pullRequest: { headRefOid: headSha, baseRefOid: baseSha, reviewDecision: "APPROVED" } } } });
+        } else if (request.method === "POST") {
           assert.equal(path, "/github/repos/acme/demo/pulls/7/reviews", "skips must use a review, not an issue comment");
           const chunks = [];
           for await (const chunk of request) chunks.push(chunk);
@@ -62,7 +64,7 @@ for (const { name, metadata, flags = [] as string[], reason, approved = false, o
       assert.ok(preview.includes(`## Review audit · Skipped\n\n${reason}`));
       assert.match(preview, /Skip comment would be posted/);
     }
-    assert.deepEqual(requests, ["GET /github/repos/acme/demo/pulls/7", ...(approved ? ["GET /github/repos/acme/demo/pulls/7/reviews", "GET /github/user"] : [])]);
+    assert.deepEqual(requests, ["GET /github/repos/acme/demo/pulls/7", ...(approved ? ["GET /github/repos/acme/demo/pulls/7/reviews", "POST /github/graphql", "GET /github/user"] : [])]);
     assert.equal(posted.length, 0);
 
     const applied = await run(true, true);

@@ -88,7 +88,7 @@ function githubEvidence(options: {
     if (path === "/github/user") {
       json({ login: state.login });
     } else if (path === "/github/graphql") {
-      json({ data: { repository: { pullRequest: { reviewThreads: {
+      json({ data: { repository: { pullRequest: { headRefOid: state.headSha, baseRefOid: state.baseSha, reviewDecision: "APPROVED", reviewThreads: {
         pageInfo: { hasNextPage: false, endCursor: null },
         nodes: options.empty ? [] : [{ isResolved: false, isOutdated: false, comments: { nodes: [{ fullDatabaseId: "1" }] } }],
       } } } } });

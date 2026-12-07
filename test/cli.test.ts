@@ -40,7 +40,8 @@ const review = (login: string, state: string, commit = headSha) => ({
 });
 
 async function selectionFixture(t: TestContext, labels: string[] = [], reviews: object[] = [], draft = false,
-  discovery?: { head: string; url?: string; status?: number; defaultBranch?: string; state?: string }, repository = "acme/demo") {
+  discovery?: { head: string; url?: string; status?: number; defaultBranch?: string; state?: string }, repository = "acme/demo",
+  approvalGate: { decision: string | null; headSha?: string; baseSha?: string; response?: unknown } = { decision: "APPROVED" }) {
   const allowedPulls = repository === "acme/demo" ? [6, 7, 8] : [2423];
   return fixture(t, (_body, response) => {
     tool(response, "report_review_assessment", { databaseMigration: noDatabaseMigration, assessments: [] });
@@ -60,8 +61,12 @@ async function selectionFixture(t: TestContext, labels: string[] = [], reviews: 
       } else if (path === "/github/graphql") {
         const chunks = [];
         for await (const chunk of request) chunks.push(chunk);
-        const { variables } = JSON.parse(Buffer.concat(chunks).toString());
-        if (variables.headRefName !== undefined) {
+        const { query, variables } = JSON.parse(Buffer.concat(chunks).toString());
+        if (query.includes("reviewDecision")) {
+          data = approvalGate.response ?? { data: { repository: { pullRequest: {
+            reviewDecision: approvalGate.decision, headRefOid: approvalGate.headSha ?? headSha, baseRefOid: approvalGate.baseSha ?? "b".repeat(40),
+          } } } };
+        } else if (variables.headRefName !== undefined) {
           assert.ok(discovery, "Unexpected PR discovery request");
           const [owner, repo] = repository.split("/");
           assert.equal(variables.owner, owner);
@@ -217,8 +222,14 @@ for (const { name, labels, args, draft = false, fixtureRepository = "acme/demo",
   });
 }
 
-for (const { name, reviews, args, approver } of [
+for (const { name, reviews, args, approver, reviewDecision = "APPROVED" } of [
   { name: "an approval of the current head", reviews: [review("auditor", "APPROVED")], args: [], approver: "auditor" },
+  { name: "another reviewer's approval when review is required", reviews: [review("someone-else", "APPROVED")],
+    args: [], approver: null, reviewDecision: "REVIEW_REQUIRED" },
+  { name: "its own approval when review is required", reviews: [review("auditor", "APPROVED")],
+    args: [], approver: null, reviewDecision: "REVIEW_REQUIRED" },
+  { name: "an approval without a required-review policy", reviews: [review("someone-else", "APPROVED")],
+    args: [], approver: "someone-else", reviewDecision: null },
   { name: "an approval followed by a comment-only review", reviews: [review("someone-else", "APPROVED"), review("someone-else", "COMMENTED")],
     args: ["--skip-approved=true"], approver: "someone-else" },
   { name: "an approval with --skip-approved=false", reviews: [review("someone-else", "APPROVED")], args: ["--skip-approved=false"], approver: null },
@@ -231,7 +242,7 @@ for (const { name, reviews, args, approver } of [
     args: [], approver: null },
   { name: "a dismissed approval", reviews: [review("someone-else", "APPROVED"), review("someone-else", "DISMISSED")], args: [], approver: null },
   { name: "an approval and another reviewer's requested changes", reviews: [review("someone-else", "APPROVED"), review("auditor", "CHANGES_REQUESTED")],
-    args: [], approver: "someone-else" },
+    args: [], approver: "someone-else", reviewDecision: "CHANGES_REQUESTED" },
   { name: "one active approval after another reviewer withdraws theirs", reviews: [review("someone-else", "APPROVED"), review("auditor", "APPROVED"),
     review("auditor", "DISMISSED")], args: [], approver: "someone-else" },
   { name: "all approvals withdrawn", reviews: [review("someone-else", "APPROVED"), review("auditor", "APPROVED"),
@@ -239,7 +250,7 @@ for (const { name, reviews, args, approver } of [
   { name: "no reviews", reviews: [], args: [], approver: null },
 ]) {
   test(`CLI ${approver ? "skips" : "audits"} a PR with ${name}`, { timeout: 20_000 }, async (t) => {
-    const f = await selectionFixture(t, [], reviews);
+    const f = await selectionFixture(t, [], reviews, false, undefined, "acme/demo", { decision: reviewDecision });
     const output = await f.run("", [prUrl, "local/test", ...args, "--apply=false"], { env: { PATH: f.cwd } });
     if (approver) {
       assert.ok(output.includes(`[audit] Skipping ${prUrl}: PR is already approved by ${approver} at ${headSha}.`));
@@ -249,6 +260,26 @@ for (const { name, reviews, args, approver } of [
       assert.match(output, /Verdict:/);
       assert.doesNotMatch(output, /Skipping/);
     }
+  });
+}
+
+for (const { name, gate, message } of [
+  { name: "GraphQL errors", gate: { decision: null, response: { errors: [{ message: "Review decision denied" }] } }, message: /Review decision denied/ },
+  { name: "a missing decision", gate: { decision: null, response: { data: { repository: { pullRequest: {
+    headRefOid: headSha, baseRefOid: "b".repeat(40),
+  } } } } }, message: /GitHub review decision is unavailable/ },
+  { name: "an unexpected decision", gate: { decision: "UNKNOWN" }, message: /GitHub review decision is unavailable/ },
+  { name: "a changed head", gate: { decision: "APPROVED", headSha: "c".repeat(40) }, message: /PR commits changed while checking review requirements/ },
+  { name: "a changed base", gate: { decision: "APPROVED", baseSha: "c".repeat(40) }, message: /PR commits changed while checking review requirements/ },
+]) {
+  test(`CLI does not skip or audit when checking an approval encounters ${name}`, { timeout: 20_000 }, async (t) => {
+    const f = await selectionFixture(t, [], [review("someone-else", "APPROVED")], false, undefined, "acme/demo", gate);
+    const { child, done } = f.start([prUrl, "local/test", "--apply=false"], { env: { PATH: f.cwd } });
+    child.stdin.end();
+    const result = await done;
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, message);
+    assert.doesNotMatch(result.stdout, /Skipping|Verdict:/);
   });
 }
 

@@ -48,7 +48,7 @@ Authenticated clients can call `run_audit` with these arguments:
 | `model` | `provider/model-id`; omit to use the server's CLI default model |
 | `skipLabels` | Repeated `--skip` labels; default empty |
 | `skipDrafts` | `--skip-drafts`; default `true` |
-| `skipApproved` | `--skip-approved`; default `true` |
+| `skipApproved` | `--skip-approved`; default `true`. An approval does not cause a skip if GitHub still requires a review |
 | `reportSkips` | `--report-skips`; default `false` |
 | `exclude` | Repeated `--exclude` path patterns; default empty |
 | `force` | `--force`; default `false` |
